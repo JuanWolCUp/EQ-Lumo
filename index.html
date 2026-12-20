@@ -526,6 +526,52 @@
             <span aria-hidden="true">→</span>
           </div>
         </button>
+
+        <!-- Botón READING DETECTIVE -->
+        <button id="btn-start-reading" type="button" onclick="Reading.open()"
+          class="quest-card p-6 text-left group cursor-pointer hover:border-[#FF9600] transition-all md:col-span-2">
+          <div class="flex items-start justify-between gap-4">
+            <div class="w-14 h-14 rounded-2xl bg-[#FF9600] flex items-center justify-center text-3xl shadow-[0_5px_0_#C77400] group-hover:scale-105 transition-transform">
+              🔎
+            </div>
+            <span id="reading-progress" class="px-3 py-1 rounded-full text-xs font-black uppercase bg-[#FF9600]/15 text-[#C77400] dark:text-[#FF9600]">
+              0/13 casos
+            </span>
+          </div>
+          <h2 class="font-display text-2xl font-bold mt-4 text-[var(--text-main)] group-hover:text-[#FF9600] transition-colors">
+            READING DETECTIVE
+          </h2>
+          <p class="text-sm font-semibold text-[var(--text-muted)] mt-1.5 leading-relaxed">
+            Lee misterios en inglés, encuentra las pistas, responde y desbloquea el siguiente capítulo.
+          </p>
+          <div class="mt-4 inline-flex items-center gap-2 font-extrabold text-sm text-[#C77400] dark:text-[#FF9600]">
+            <span>Jugar Reading</span>
+            <span aria-hidden="true">→</span>
+          </div>
+        </button>
+
+        <!-- Botón LISTENING MISSION -->
+        <button id="btn-start-listening" type="button" onclick="Listening.open()"
+          class="quest-card p-6 text-left group cursor-pointer hover:border-[#1CB0F6] transition-all md:col-span-2">
+          <div class="flex items-start justify-between gap-4">
+            <div class="w-14 h-14 rounded-2xl bg-[#1CB0F6] flex items-center justify-center text-3xl shadow-[0_5px_0_#1485BD] group-hover:scale-105 transition-transform">
+              🎧
+            </div>
+            <span id="listening-progress" class="px-3 py-1 rounded-full text-xs font-black uppercase bg-[#1CB0F6]/15 text-[#1485BD] dark:text-[#1CB0F6]">
+              0/5 misiones
+            </span>
+          </div>
+          <h2 class="font-display text-2xl font-bold mt-4 text-[var(--text-main)] group-hover:text-[#1CB0F6] transition-colors">
+            LISTENING MISSION
+          </h2>
+          <p class="text-sm font-semibold text-[var(--text-muted)] mt-1.5 leading-relaxed">
+            Escucha conversaciones y anuncios en inglés, responde preguntas y repite el audio cuando lo necesites.
+          </p>
+          <div class="mt-4 inline-flex items-center gap-2 font-extrabold text-sm text-[#1485BD] dark:text-[#1CB0F6]">
+            <span>Jugar Listening</span>
+            <span aria-hidden="true">→</span>
+          </div>
+        </button>
       </div>
 
       <!-- Resumen de categorías disponibles y progreso general -->
@@ -3533,6 +3579,383 @@
 
     wrap(Game, 'finishRound', () => [0, 350, 700].forEach((wait, i) => setTimeout(() =>
       Sparkle.burst(window.innerWidth * [.25, .75, .5][i], window.innerHeight * .3, ['🎉', '⭐', '✨', '🎊'], 16), wait)));
+
+    /* ===== Lumo companion, monedas, misiones, logros, tienda y práctica personalizada ===== */
+    const Hub = (() => {
+      const SHOP = [
+        { id: 'bow', icon: '🎀', name: 'Lazo', price: 60, style: 'top:-6px;left:2px' },
+        { id: 'glasses', icon: '🕶️', name: 'Gafas', price: 80, style: 'top:20px;left:12px;font-size:26px' },
+        { id: 'hat', icon: '🎩', name: 'Sombrero', price: 120, style: 'top:-18px;left:12px' },
+        { id: 'crown', icon: '👑', name: 'Corona', price: 250, style: 'top:-20px;left:14px' }];
+      const MISSIONS = [
+        { id: 'd1', p: 'd', goal: 10, reward: 20, metric: 'answered', text: 'Responde 10 preguntas' },
+        { id: 'd2', p: 'd', goal: 7, reward: 30, metric: 'correct', text: 'Acierta 7 preguntas' },
+        { id: 'd3', p: 'd', goal: 3, reward: 20, metric: 'streak', text: 'Consigue una racha de 3' },
+        { id: 'w1', p: 'w', goal: 50, reward: 100, metric: 'correct', text: 'Semanal: acierta 50 preguntas' }];
+      const ACH = [
+        { id: 'first', name: 'Primer acierto', ok: d => d.totalCorrect >= 1 },
+        { id: 'streak5', name: 'Racha de 5', ok: d => d.bestStreak >= 5 },
+        { id: 'ans50', name: '50 preguntas', ok: d => d.totalAnswered >= 50 },
+        { id: 'lvl3', name: 'Nivel 3', ok: () => Progress.level() >= 3 },
+        { id: 'perfect', name: 'Ronda perfecta', ok: () => false }];
+      const SAY = {
+        hi: ['Meow! Ready to play?', '¡Miau! ¿Listo para jugar?'],
+        ok: [['Great job!', '¡Buen trabajo!'], ['Purr-fect!', '¡Perfecto!'], ['You nailed it!', '¡Lo lograste!']],
+        no: [['Almost! Try again.', '¡Casi! Inténtalo otra vez.'], ['Mistakes help you learn.', 'Los errores ayudan a aprender.']],
+        up: ['Level up! Amazing!', '¡Subiste de nivel! ¡Increíble!'] };
+      const G = () => (State.saveData.game ||= { coins: 0, owned: [], equipped: [], done: {}, ach: [], day: '', week: '', prog: {} });
+      const pick = a => a[Math.floor(Math.random() * a.length)];
+      let el, bubble, face, bubbleTimer;
+      const say = (pair, mood) => {
+        bubble.innerHTML = `${pair[0]}<br><small style="opacity:.7">${pair[1]}</small>`;
+        bubble.style.display = 'block';
+        face.textContent = mood || '';
+        clearTimeout(bubbleTimer);
+        bubbleTimer = setTimeout(() => { bubble.style.display = 'none'; face.textContent = ''; }, 2600);
+      };
+      const act = (kind) => ({
+        happy: () => Sparkle.animate(el, [{ transform: 'translateY(0)' }, { transform: 'translateY(-26px) rotate(-10deg)' }, { transform: 'translateY(0)' }, { transform: 'translateY(-14px) rotate(10deg)' }, { transform: 'translateY(0)' }], { duration: 700 }),
+        sad: () => Sparkle.animate(el, [{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(0)' }], { duration: 400 }),
+        walk: () => Sparkle.animate(el, [{ transform: 'translateX(-60px) rotate(-6deg)', opacity: .2 }, { transform: 'translateX(-20px) rotate(6deg)' }, { transform: 'translateX(0) rotate(0)', opacity: 1 }], { duration: 450 }),
+        spin: () => Sparkle.animate(el, [{ transform: 'rotate(0) scale(1)' }, { transform: 'rotate(360deg) scale(1.5)' }, { transform: 'rotate(720deg) scale(1)' }], { duration: 900 })
+      }[kind]());
+      const reward = (coins, text) => {
+        G().coins += coins;
+        Sparkle.banner(`${text} +${coins} 🪙`);
+        AudioFX.playReward();
+      };
+      const resetPeriods = () => {
+        const g = G(), day = new Date().toDateString(), week = String(Math.floor(Date.now() / 604800000));
+        MISSIONS.forEach(m => {
+          if ((m.p === 'd' && g.day !== day) || (m.p === 'w' && g.week !== week)) { delete g.prog[m.id]; delete g.done[m.id]; }
+        });
+        g.day = day; g.week = week;
+      };
+      const checkAchievements = (perfect) => {
+        const g = G(), d = State.saveData;
+        d.totalCorrect = d.totalCorrect ?? Object.values(d.categories).reduce((n, c) => n + c.correct, 0);
+        ACH.forEach(a => {
+          if (g.ach.includes(a.id)) return;
+          if (a.ok(d) || (a.id === 'perfect' && perfect)) { g.ach.push(a.id); reward(25, `🏅 ${a.name}`); }
+        });
+      };
+      const onAnswer = (ok) => {
+        const g = G(), d = State.saveData, s = State.session;
+        resetPeriods();
+        if (ok) { d.totalCorrect = (d.totalCorrect ?? 0) + 1; const c = 2 + (s.streak >= 3 ? 1 : 0); g.coins += c; Sparkle.temp('left:50%;bottom:90px;font:800 1.2rem Fredoka,sans-serif;color:#FFC800', `+${c} 🪙`, [{ transform: 'translate(-50%,0)', opacity: 1 }, { transform: 'translate(-50%,-60px)', opacity: 0 }], 900); }
+        MISSIONS.forEach(m => {
+          if (g.done[m.id]) return;
+          const v = g.prog[m.id] || 0;
+          g.prog[m.id] = m.metric === 'streak' ? Math.max(v, s.streak) : v + (m.metric === 'answered' || ok ? 1 : 0);
+          if (g.prog[m.id] >= m.goal) { g.done[m.id] = true; reward(m.reward, '✅ Misión'); }
+        });
+        checkAchievements(false);
+        say(ok ? pick(SAY.ok) : pick(SAY.no), ok ? '😸' : '😿');
+        act(ok ? 'happy' : 'sad');
+        Persistence.save(d);
+      };
+      const render = () => {
+        resetPeriods();
+        let box = document.getElementById('game-hub');
+        if (!box) { box = document.createElement('div'); box.id = 'game-hub'; box.className = 'mt-4 p-4 rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-subtle)] text-sm font-bold space-y-3'; document.getElementById('view-menu').appendChild(box); }
+        const rp = document.getElementById('reading-progress');
+        if (rp) rp.textContent = `${Object.keys(State.saveData.reading?.done || {}).length}/${READING_CASES.length} casos`;
+        const lp = document.getElementById('listening-progress');
+        if (lp) lp.textContent = `${Object.keys(State.saveData.listening?.done || {}).length}/${LISTENING_CASES.length} misiones`;
+        const g = G(), weak = Object.entries(State.saveData.categories).filter(([k, c]) => c.answered >= 3 && /^(Tiempos|Vocabulario) · /.test(k))
+          .sort((a, b) => a[1].correct / a[1].answered - b[1].correct / b[1].answered)[0];
+        const miss = MISSIONS.map(m => `<li class="flex justify-between gap-3"><span>${g.done[m.id] ? '✅' : '🎯'} ${m.text}</span><span>${Math.min(g.prog[m.id] || 0, m.goal)}/${m.goal} · ${m.reward}🪙</span></li>`).join('');
+        const shop = SHOP.map(i => `<button data-shop="${i.id}" class="px-3 py-2 rounded-xl border border-[var(--border-soft)]">${i.icon} ${i.name}<br><small>${g.owned.includes(i.id) ? (g.equipped.includes(i.id) ? 'Quitar' : 'Equipar') : i.price + ' 🪙'}</small></button>`).join('');
+        const ach = ACH.map(a => `<li>${g.ach.includes(a.id) ? '🏅' : '🔒'} ${a.name}</li>`).join('');
+        box.innerHTML = `<p>🪙 ${g.coins} monedas</p>
+          <details open><summary class="cursor-pointer">Misiones</summary><ul>${miss}</ul></details>
+          <details><summary class="cursor-pointer">Tienda de Lumo</summary><div class="flex flex-wrap gap-2 mt-2">${shop}</div></details>
+          <details><summary class="cursor-pointer">Logros</summary><ul>${ach}</ul></details>
+          
+          <div class="grid grid-cols-2 gap-2"><button data-survival="VERB_TENSES" class="btn-3d btn-brand px-3 py-3 rounded-2xl">🛡️ Survival<br><small>Tiempos · récord ${State.saveData.survivalRecord || 0}</small></button><button data-survival="VOCABULARY" class="btn-3d btn-brand px-3 py-3 rounded-2xl">🛡️ Survival<br><small>Vocabulario · récord ${State.saveData.survivalRecord || 0}</small></button></div>
+          <button data-practice class="btn-3d btn-brand w-full px-4 py-3 rounded-2xl" ${weak ? '' : 'disabled'}>${weak ? `🎯 Práctica personalizada: ${weak[0]} (${Math.round(weak[1].correct / weak[1].answered * 100)}%)` : '🎯 Responde 3 preguntas por categoría para activar tu práctica personalizada'}</button>`;
+      };
+      const dress = () => { el.querySelectorAll('.acc').forEach(n => n.remove()); G().equipped.forEach(id => { const i = SHOP.find(x => x.id === id); if (!i) return; const s = document.createElement('span'); s.className = 'acc'; s.textContent = i.icon; s.style.cssText = `position:absolute;font-size:30px;${i.style}`; el.appendChild(s); }); };
+      const onClick = (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        const g = G();
+        if (b.dataset.survival) { Survival.start(b.dataset.survival); return; }
+        if (b.dataset.shop) {
+          const i = SHOP.find(x => x.id === b.dataset.shop);
+          if (!g.owned.includes(i.id)) { if (g.coins < i.price) { Progress.toast('Te faltan monedas: ¡sigue jugando!'); return; } g.coins -= i.price; g.owned.push(i.id); g.equipped.push(i.id); AudioFX.playReward(); act('spin'); }
+          else g.equipped = g.equipped.includes(i.id) ? g.equipped.filter(x => x !== i.id) : [...g.equipped, i.id];
+          Persistence.save(State.saveData); dress(); render();
+        } else if ('practice' in b.dataset) {
+          const key = Object.entries(State.saveData.categories).filter(([k, c]) => c.answered >= 3 && /^(Tiempos|Vocabulario) · /.test(k)).sort((a, b) => a[1].correct / a[1].answered - b[1].correct / b[1].answered)[0][0];
+          const sep = key.indexOf(' · '), label = key.slice(0, sep), cat = key.slice(sep + 3);
+          State.session.selectedCategory = cat;
+          Game.startMode(label === 'Tiempos' ? 'VERB_TENSES' : 'VOCABULARY');
+        }
+      };
+      const init = () => {
+        const src = document.querySelector('#lumo-menu-avatar img').src;
+        el = document.createElement('div');
+        el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:45;width:56px;height:56px;cursor:pointer';
+        el.innerHTML = `<img src="${src}" alt="Lumo" style="width:100%;height:100%"><div class="face" style="position:absolute;right:-6px;top:-10px;font-size:22px"></div><div class="bubble" style="display:none;position:absolute;left:62px;bottom:20px;width:max-content;max-width:210px;padding:8px 12px;border-radius:14px;background:#fff;color:#2b1a4d;font:700 .8rem Fredoka,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.25)"></div>`;
+        document.body.appendChild(el);
+        bubble = el.querySelector('.bubble'); face = el.querySelector('.face');
+        el.addEventListener('click', () => { say(pick(SAY.ok.concat([SAY.hi])), '😺'); act('happy'); AudioFX.playSelect?.(); });
+        Sparkle.animate(el.firstChild, [{ transform: 'scale(1,1)' }, { transform: 'scale(1.05,.96)' }, { transform: 'scale(1,1)' }], { duration: 2600, iterations: Infinity, easing: 'ease-in-out' });
+        dress(); document.getElementById('view-menu').addEventListener('click', onClick);
+        render();
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:linear-gradient(160deg,#5B0AAE,#A330FF);color:#fff;font-family:Fredoka,sans-serif;transition:opacity .5s';
+        ov.innerHTML = `<img src="${src}" alt="" style="width:130px;height:130px"><h1 style="font-size:2rem;font-weight:800">ENGLISH QUEST</h1><div style="width:220px;height:12px;border-radius:9px;background:rgba(255,255,255,.25);overflow:hidden"><div id="load-bar" style="height:100%;width:0;background:#FFC800"></div></div><p>${pick(['Loading adventure...', 'Sharpening claws...', 'Learning new words...', 'Practice makes purr-fect!'])}</p>`;
+        document.body.appendChild(ov);
+        Sparkle.animate(ov.querySelector('img'), [{ transform: 'translateY(0)' }, { transform: 'translateY(-18px)' }, { transform: 'translateY(0)' }], { duration: 600, iterations: Infinity });
+        Sparkle.animate(ov.querySelector('h1'), [{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 600, fill: 'backwards', easing: 'cubic-bezier(.3,1.6,.5,1)' });
+        ov.querySelector('#load-bar').animate([{ width: '0%' }, { width: '100%' }], { duration: 1400, fill: 'forwards' });
+        setTimeout(() => { ov.style.opacity = 0; setTimeout(() => ov.remove(), 500); say(SAY.hi, '😺'); act('walk'); }, 1500);
+      };
+      return { init, render, onAnswer, say, addCoins: n => { G().coins += n; }, act, perfect: () => checkAchievements(true), levelUp: () => { say(SAY.up, '🎉'); act('spin'); } };
+    })();
+
+    /* ===== Modo SURVIVAL: energía de Lumo, dificultad creciente y récord ===== */
+    const Survival = {
+      RANK: { Easy: 0, Medium: 1, Hard: 2 },
+      active: () => State.session.active && State.session.survival,
+      start(mode) {
+        Game.startMode(mode);
+        const s = State.session;
+        Object.assign(s, { survival: true, energy: 100, roundMode: 'infinite', roundLimit: Infinity });
+        s.usedIdsInSession = new Set();
+        this.sortDeck();
+        QuestionEngine.drawNextQuestion();
+        UI.renderQuestion();
+        UI.updateHUD();
+        this.updateBar();
+      },
+      sortDeck() {
+        const s = State.session, target = s.questionIndex < 5 ? 0 : s.questionIndex < 12 ? 1 : 2;
+        const dist = q => Math.abs((this.RANK[q.difficulty] ?? 1) - target);
+        s.deck = s.deck.map(q => [q, dist(q) + Math.random() * 0.5]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+      },
+      updateBar() {
+        let bar = document.getElementById('survival-bar');
+        if (!bar) {
+          bar = document.createElement('div');
+          bar.id = 'survival-bar';
+          bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:50;height:26px;background:rgba(0,0,0,.35);color:#fff;font:800 .75rem Fredoka,sans-serif;text-align:center;line-height:26px';
+          bar.innerHTML = '<div style="position:absolute;inset:0 auto 0 0;transition:width .4s,background .4s"></div><span style="position:relative"></span>';
+          document.body.appendChild(bar);
+        }
+        const s = State.session, on = this.active();
+        bar.style.display = on ? 'block' : 'none';
+        if (!on) return;
+        bar.firstChild.style.width = Math.max(s.energy, 0) + '%';
+        bar.firstChild.style.background = s.energy > 50 ? '#58CC02' : s.energy > 25 ? '#FFC800' : '#FF4B4B';
+        bar.lastChild.textContent = `🛡️ SURVIVAL · Energía ${Math.max(s.energy, 0)}% · Pregunta ${s.questionIndex + 1} · Récord ${State.saveData.survivalRecord || 0}`;
+      }
+    };
+
+    wrap(UI, 'renderFeedback', ok => {
+      if (!Survival.active()) return;
+      if (!ok) State.session.energy -= 25;
+      Survival.updateBar();
+      if (State.session.energy <= 0) Progress.toast('💔 Lumo se quedó sin energía. Pulsa continuar para ver tu resultado.');
+    });
+    wrap(UI, 'renderQuestion', () => Survival.updateBar());
+    wrap(UI, 'showView', () => Survival.updateBar());
+    const nextQuestionBase = Game.nextQuestion;
+    Game.nextQuestion = function () {
+      const s = State.session;
+      if (s.active && s.isChecked && s.survival) {
+        if (s.energy <= 0) { this.finishRound(); return; }
+        s.questionIndex += 1;
+        Survival.sortDeck();
+        s.questionIndex -= 1;
+      }
+      return nextQuestionBase.apply(this);
+    };
+    const finishBase = Game.finishRound;
+    Game.finishRound = function () {
+      const s = State.session, answered = s.correctCount + s.wrongCount;
+      if (s.survival && answered > (State.saveData.survivalRecord || 0)) {
+        State.saveData.survivalRecord = answered;
+        Persistence.save(State.saveData);
+        Progress.toast(`🏆 ¡Nuevo récord de Survival: ${answered} preguntas!`);
+      } else if (s.survival) Progress.toast(`🛡️ Survival: ${answered} preguntas. Récord: ${State.saveData.survivalRecord || 0}`);
+      const result = finishBase.apply(this);
+      s.survival = false;
+      Survival.updateBar();
+      return result;
+    };
+    wrap(UI, 'goToMenu', () => { State.session.survival = false; Survival.updateBar(); });
+
+    /* ===== READING DETECTIVE: casos con texto, preguntas y capítulos que se desbloquean ===== */
+    const READING_CASES = [
+      { id: 'rd-1', title: 'The Missing Trophy', text: 'On Monday morning, the school trophy was found missing from the gym. The door had been locked the night before, so nobody could have entered without a key. Mr. Ruiz, the caretaker, has worked at the school for ten years. He says he went home at six o\'clock. The keys were found on the floor near the window, and a muddy footprint was discovered next to the trophy case. Lumo the cat, who sleeps in the gym, was the only witness, but she only said "Meow".', questions: [
+        { q: 'When was the trophy found missing?', options: ['On Monday morning', 'On Sunday night', 'On Friday afternoon', 'On Tuesday at six'], correct: 0, why: 'The text says: "On Monday morning, the school trophy was found missing".' },
+        { q: 'Why was the case strange?', options: ['The door had been locked the night before', 'The window was broken', 'Mr. Ruiz was absent', 'The gym was closed on Mondays'], correct: 0, why: 'Nobody could have entered without a key because the door had been locked.' },
+        { q: 'Where were the keys found?', options: ['On the floor near the window', 'In Mr. Ruiz\'s pocket', 'Next to the trophy case', 'Inside the door'], correct: 0, why: 'The keys were found on the floor near the window; the footprint was next to the trophy case.' },
+        { q: 'In the text, the word "witness" means...', options: ['a person who sees what happened', 'a person who takes things', 'a person who cleans a school', 'a person who teaches'], correct: 0, why: 'A witness is someone who sees an event. Lumo slept in the gym, so she could have seen it.' }] },
+      { id: 'rd-2', title: 'The Secret Message', text: 'Sofia has received a strange note in her locker. It says: "Meet me where books sleep and time is measured." She has already visited the cafeteria, but nobody was there. Her friend Leo suggests the library, because books are kept there and a big clock hangs on the wall. At the library, they have found a small key hidden inside a dictionary. The key is attached to a ticket that has not been used yet.', questions: [
+        { q: 'What did Sofia receive?', options: ['A strange note in her locker', 'A key from Leo', 'A ticket to the cafeteria', 'A dictionary'], correct: 0, why: 'Sofia has received a strange note in her locker.' },
+        { q: 'What happened in the cafeteria?', options: ['Nobody was there', 'Leo was waiting for her', 'She found the key', 'She met a teacher'], correct: 0, why: 'She has already visited the cafeteria, but nobody was there.' },
+        { q: 'Why does Leo suggest the library?', options: ['Books are kept there and a big clock hangs on the wall', 'Because he works there', 'Because the library is closed', 'Because the note names Sofia'], correct: 0, why: 'The note mentions books and time; the library has both books and a clock.' },
+        { q: 'Where was the key hidden?', options: ['Inside a dictionary', 'Behind the clock', 'In her locker', 'Under a table'], correct: 0, why: 'They found a small key hidden inside a dictionary.' }] },
+      { id: 'rd-3', title: 'Night at the Museum', text: 'The museum was closed at nine o\'clock, but at midnight a light was seen in the Egyptian room. The guard, Mr. Perez, was checking the cameras when he heard a noise. He had never been afraid before, but this time he called the police. When they arrived, the room was empty. Only a small paper boat was left on the floor. Later, it was learned that the noise had been made by a robot toy that a student had forgotten after a school visit.', questions: [
+        { q: 'What was seen at midnight?', options: ['A light in the Egyptian room', 'A thief at the door', 'A student with a toy', 'A boat on the river'], correct: 0, why: 'At midnight a light was seen in the Egyptian room.' },
+        { q: 'What did Mr. Perez do when he heard the noise?', options: ['He called the police', 'He went home', 'He turned off the cameras', 'He woke up the students'], correct: 0, why: 'He had never been afraid before, but this time he called the police.' },
+        { q: 'What was left on the floor?', options: ['A small paper boat', 'A robot toy', 'A muddy footprint', 'A set of keys'], correct: 0, why: 'Only a small paper boat was left on the floor.' },
+        { q: 'What made the noise?', options: ['A robot toy forgotten by a student', 'The police', 'A cat in the room', 'The cameras'], correct: 0, why: 'The noise had been made by a robot toy that a student had forgotten.' },
+        { q: 'Which sentence is in the Passive Voice?', options: ['At midnight a light was seen in the Egyptian room.', 'Mr. Perez was checking the cameras.', 'He called the police.', 'The room was empty.'], correct: 0, why: '"was seen" = was + past participle: passive. "was checking" is continuous, and "was empty" is an adjective.' }] }];
+
+    READING_CASES.push(...[{"id": "rt-1", "title": "The Influence of Social Media", "text": "Social media has become an important part of teenagers' daily lives. Platforms such as Instagram, TikTok and YouTube allow young people to communicate, share experiences and discover new interests. However, spending too much time online can create several problems.<br><br>One of the main disadvantages is that teenagers sometimes compare their lives with the images they see on social media. These images often show unrealistic situations, which can create unnecessary pressure.<br><br>On the other hand, social media can also have positive effects. Students can use these platforms to learn new skills, watch educational videos and stay connected with friends who live far away.<br><br>Experts suggest that the key is finding a balance. Teenagers should enjoy technology without allowing it to control their everyday activities.", "pass": 1, "questions": [{"q": "What can create unnecessary pressure on teenagers?", "options": ["Comparing their lives with unrealistic images", "Watching educational videos", "Staying connected with distant friends", "Learning new skills"], "correct": 0, "why": "Teenagers compare their lives with unrealistic images, which creates unnecessary pressure."}, {"q": "According to experts, what is the key?", "options": ["Finding a balance", "Deleting all accounts", "Using social media more", "Avoiding friends online"], "correct": 0, "why": "Experts suggest that the key is finding a balance."}]}, {"id": "rt-2", "title": "Artificial Intelligence in Education", "text": "Artificial Intelligence has changed the way students learn and teachers work. Nowadays, many students use digital tools to understand difficult subjects, practise languages and organise their homework.<br><br>AI can explain complicated concepts in different ways, making education more accessible. For example, a student who struggles with mathematics can receive additional explanations and exercises.<br><br>Nevertheless, there are some risks. Some students depend too much on these tools and stop thinking independently. Others copy answers without understanding the information.<br><br>Teachers believe that Artificial Intelligence should be used as a learning assistant rather than a replacement for personal effort. Technology can be extremely useful, but students still need to develop their own abilities.<br><br>In the future, schools will probably introduce more digital tools into classrooms. The challenge will be learning how to use them responsibly.", "pass": 1, "questions": [{"q": "What risk is mentioned in the text?", "options": ["Students may depend too much on AI and stop thinking independently", "AI makes homework longer", "Teachers cannot use technology", "AI only works for languages"], "correct": 0, "why": "Some students depend too much on these tools and stop thinking independently."}, {"q": "How should AI be used, according to teachers?", "options": ["As a learning assistant, not a replacement for effort", "To replace teachers", "Only to copy answers", "Only in mathematics"], "correct": 0, "why": "Teachers say AI should be a learning assistant rather than a replacement for personal effort."}]}, {"id": "rt-3", "title": "Climate Change: A Global Challenge", "text": "Climate change is one of the biggest environmental problems in the world. It refers to long-term changes in temperatures and weather patterns. Although some changes happen naturally, human activities have become a major cause of global warming.<br><br>Factories, transportation and the burning of fossil fuels release greenhouse gases into the atmosphere. These gases trap heat and increase the Earth's temperature.<br><br>As a consequence, many regions experience more extreme weather conditions, including heatwaves, droughts and heavy rainfall. Animals and plants are also affected because their natural habitats are changing.<br><br>Fortunately, there are several ways to reduce our environmental impact. Using public transportation, recycling materials and saving electricity are simple actions that can make a difference.<br><br>Protecting the planet is a responsibility shared by governments, companies and individuals.", "pass": 1, "questions": [{"q": "What do greenhouse gases do?", "options": ["They trap heat and increase the Earth's temperature", "They clean the air", "They cool the planet", "They create rain"], "correct": 0, "why": "These gases trap heat and increase the Earth's temperature."}, {"q": "Which is an example of a simple action to help?", "options": ["Recycling materials", "Burning fossil fuels", "Using more cars", "Leaving lights on"], "correct": 0, "why": "The text mentions public transportation, recycling and saving electricity."}]}, {"id": "rt-4", "title": "The Importance of Sleep", "text": "Sleep is essential for maintaining good physical and mental health. However, many teenagers do not get enough rest because of school responsibilities, electronic devices and busy schedules.<br><br>During sleep, the brain processes information and organises memories. This is particularly important for students because it helps them remember what they have learned during the day.<br><br>Lack of sleep can affect concentration, mood and academic performance. Students who regularly sleep poorly may find it more difficult to pay attention in class or complete their assignments.<br><br>Experts recommend establishing a regular sleeping schedule and avoiding electronic devices before bedtime. Creating a comfortable environment can also improve sleep quality.<br><br>Although studying is important, resting is equally necessary. A healthy routine should include both academic activities and enough time to recover.", "pass": 1, "questions": [{"q": "Why is sleep important for students?", "options": ["It helps the brain organise memories and remember what they learned", "It makes classes shorter", "It replaces studying", "It improves electronic devices"], "correct": 0, "why": "During sleep, the brain organises memories, which helps students remember what they have learned."}, {"q": "What do experts recommend?", "options": ["A regular sleeping schedule and no electronic devices before bed", "Studying all night", "Sleeping only at weekends", "Using phones in bed"], "correct": 0, "why": "Experts recommend a regular schedule and avoiding electronic devices before bedtime."}]}, {"id": "rt-5", "title": "The Jobs of the Future", "text": "The world of work is changing rapidly because of technological development. Many traditional jobs are being transformed, while completely new professions are appearing.<br><br>In the future, careers related to Artificial Intelligence, renewable energy, cybersecurity and digital communication may become increasingly important.<br><br>However, technical knowledge will not be enough. Employers will also look for people who can communicate effectively, solve problems and work as part of a team.<br><br>Some people worry that machines will replace human workers. Although automation can perform certain tasks faster, humans still have abilities that technology cannot easily reproduce, such as creativity, empathy and complex decision-making.<br><br>For this reason, education will play an essential role in preparing young people for future challenges. Learning new skills throughout life may become necessary for professional success.", "pass": 1, "questions": [{"q": "Besides technical knowledge, what will employers look for?", "options": ["Communication, problem-solving and teamwork", "Only speed", "Only university degrees", "Experience with traditional jobs"], "correct": 0, "why": "Employers will look for people who can communicate, solve problems and work in a team."}, {"q": "Which abilities can technology not easily reproduce?", "options": ["Creativity, empathy and complex decision-making", "Speed and calculation", "Repeating tasks", "Storing data"], "correct": 0, "why": "The text names creativity, empathy and complex decision-making."}]}, {"id": "rt-6", "title": "Volunteering: Helping Others", "text": "Volunteering is an activity in which people offer their time and abilities to help others without expecting financial payment.<br><br>Many teenagers participate in volunteer projects at schools, hospitals, animal shelters and community organisations. These experiences allow them to understand different social problems and become more responsible citizens.<br><br>For example, some young volunteers organise food collections for families who need assistance. Others help elderly people or participate in environmental campaigns.<br><br>Volunteering also provides personal benefits. Participants can develop communication skills, meet new people and discover interests that may influence their future careers.<br><br>Although volunteering requires commitment and effort, many people consider it a valuable experience. Helping others can create stronger communities and encourage positive social changes.", "pass": 1, "questions": [{"q": "What is volunteering?", "options": ["Offering time and abilities to help others without financial payment", "A paid job in hospitals", "A school subject", "A sports competition"], "correct": 0, "why": "Volunteers offer their time and abilities without expecting financial payment."}, {"q": "Which is a personal benefit of volunteering?", "options": ["Developing communication skills", "Receiving a salary", "Avoiding commitment", "Getting free technology"], "correct": 0, "why": "Participants can develop communication skills, meet new people and discover interests."}]}, {"id": "rt-7", "title": "Studying Abroad", "text": "Studying abroad is an exciting opportunity for many young people. It allows students to experience different cultures, improve their language skills and become more independent.<br><br>Living in another country can be challenging at first. Students may experience homesickness because they are far away from their families and friends. They also need to adapt to different customs, educational systems and lifestyles.<br><br>Despite these difficulties, studying abroad offers important advantages. Students can meet people from different backgrounds and develop a better understanding of the world.<br><br>Additionally, international experiences may improve future employment opportunities. Many employers value candidates who can communicate in different languages and adapt to unfamiliar situations.<br><br>Studying abroad is not the right choice for everyone, but it can be an unforgettable experience for those who are prepared for its challenges.", "pass": 1, "questions": [{"q": "In the text, \"homesickness\" is the feeling of...", "options": ["missing your family and friends when you are far away", "being afraid of exams", "not understanding a language", "wanting to change schools"], "correct": 0, "why": "Students feel homesick because they are far away from their families and friends."}, {"q": "Why may studying abroad improve job opportunities?", "options": ["Employers value people who communicate in different languages and adapt", "Employers only hire people who live abroad", "Studying abroad is easy", "Everyone should do it"], "correct": 0, "why": "Many employers value candidates who can communicate in different languages and adapt."}]}, {"id": "rt-8", "title": "Online Learning: A New Way to Study", "text": "Online learning has become increasingly popular in recent years. Thanks to the Internet, students can attend classes, watch educational videos and complete assignments without being physically present in a classroom.<br><br>One of its biggest advantages is flexibility. Students can organise their schedules and study at their own pace. This can be particularly useful for people who have other responsibilities.<br><br>However, online education also presents difficulties. Some students struggle to concentrate at home because of distractions. Others miss the opportunity to communicate face-to-face with classmates and teachers.<br><br>Another important challenge is access to technology. Not everyone has a reliable Internet connection or an appropriate computer.<br><br>For online learning to be successful, students need discipline, motivation and suitable technological resources.", "pass": 1, "questions": [{"q": "What is one of the biggest advantages of online learning?", "options": ["Flexibility: students can study at their own pace", "Face-to-face contact with teachers", "Fewer assignments", "No need for the Internet"], "correct": 0, "why": "One of its biggest advantages is flexibility."}, {"q": "What do students need for online learning to be successful?", "options": ["Discipline, motivation and suitable technological resources", "Only a computer", "More distractions", "Fewer classmates"], "correct": 0, "why": "The last paragraph names discipline, motivation and suitable technological resources."}]}, {"id": "rt-9", "title": "The Importance of Friendship", "text": "Friendship plays an important role in people's lives. Having friends means having people with whom we can share experiences, discuss problems and celebrate achievements.<br><br>During adolescence, friendships become particularly important. Young people often face academic pressure, personal changes and difficult decisions. Supportive friends can make these experiences easier to manage.<br><br>However, healthy friendships require effort from both people. Trust, respect and honest communication are essential. Friends do not always have to agree with each other, but they should be able to express different opinions without feeling judged.<br><br>Sometimes friendships change because people develop different interests or follow different paths. Although this can be difficult, it is a natural part of growing up.<br><br>A meaningful friendship is not necessarily about spending every moment together. It is about respecting each other and providing support when it is needed.", "pass": 1, "questions": [{"q": "What do healthy friendships require?", "options": ["Effort from both people", "Always agreeing", "Spending every moment together", "Avoiding honest communication"], "correct": 0, "why": "Healthy friendships require effort from both people."}, {"q": "Why do friendships sometimes change?", "options": ["People develop different interests or follow different paths", "Friends stop respecting each other", "Teenagers dislike adults", "Friends live in the same place"], "correct": 0, "why": "Sometimes friendships change because people develop different interests or follow different paths."}]}, {"id": "rt-10", "title": "University Life and New Responsibilities", "text": "Starting university represents an important stage in many young people's lives. It often involves making independent decisions, meeting new people and taking responsibility for personal goals.<br><br>Unlike secondary school, university students usually have more freedom to organise their schedules. However, this freedom also requires discipline and good time management.<br><br>Many students need to balance their studies with part-time jobs, family responsibilities and social activities. This can be challenging, especially during examination periods.<br><br>Another important aspect of university life is personal development. Students learn not only academic subjects but also how to solve problems, communicate with different people and become more independent.<br><br>Although the transition may seem difficult, university can provide valuable experiences that prepare young people for adulthood and professional life.", "pass": 1, "questions": [{"q": "How is university different from secondary school?", "options": ["Students usually have more freedom to organise their schedules", "Students have no responsibilities", "Students never work part-time", "Students study fewer subjects"], "correct": 0, "why": "University students usually have more freedom to organise their schedules."}, {"q": "What do students learn besides academic subjects?", "options": ["To solve problems, communicate with different people and be independent", "To avoid examinations", "To live without friends", "To stop studying"], "correct": 0, "why": "Students learn how to solve problems, communicate with different people and become more independent."}]}]);
+
+    const Reading = {
+      state: { i: 0, q: 0, ok: 0, picked: null, checked: false, opts: [] },
+      cfg: { key: 'reading', cat: 'Lectura', title: '🔎 Reading Detective', intro: 'Lee el texto, encuentra las pistas y responde para desbloquear el siguiente capítulo.' },
+      cases() { return READING_CASES; },
+      data() { return (State.saveData[this.cfg.key] ||= { done: {} }); },
+      needed: c => c.pass ?? Math.ceil(c.questions.length * 0.75),
+      unlocked(i) { return i === 0 || !!this.data().done[this.cases()[i - 1].id]; },
+      overlay() {
+        let o = document.getElementById('reading-overlay');
+        if (!o) {
+          o = document.createElement('div');
+          o.id = 'reading-overlay';
+          o.style.cssText = 'position:fixed;inset:0;z-index:70;overflow:auto;padding:16px;background:var(--bg-body,#1b1033);color:inherit';
+          o.className = 'bg-white dark:bg-slate-900';
+          document.body.appendChild(o);
+          o.addEventListener('click', e => this.onClick(e));
+        }
+        return o;
+      },
+      open() { this.list(); },
+      close() { window.speechSynthesis?.cancel(); document.getElementById('reading-overlay')?.remove(); Hub.render(); Progress.render(); },
+      btn: (attrs, label, extra = '') => `<button ${attrs} class="btn-3d btn-brand w-full px-4 py-3 rounded-2xl font-extrabold ${extra}">${label}</button>`,
+      list() {
+        const d = this.data();
+        const cards = this.cases().map((c, i) => `<div class="p-4 rounded-2xl border border-[var(--border-soft)]">
+          <p class="font-extrabold">${this.unlocked(i) ? (d.done[c.id] ? '✅' : '🔎') : '🔒'} Chapter ${i + 1}: ${c.title}</p>
+          <p class="text-sm opacity-70 mb-2">${d.done[c.id] ? `Mejor resultado: ${d.done[c.id].best}/${c.questions.length}` : this.unlocked(i) ? `${c.questions.length} preguntas · acierta ${this.needed(c)} para avanzar` : 'Completa el capítulo anterior'}</p>
+          ${this.unlocked(i) ? this.btn(`data-case="${i}"`, d.done[c.id] ? 'Jugar de nuevo' : 'Investigar') : ''}</div>`).join('');
+        this.overlay().innerHTML = `<div class="max-w-xl mx-auto space-y-3"><h2 class="text-2xl font-extrabold">${this.cfg.title}</h2><p class="text-sm opacity-80">${this.cfg.intro}</p>${cards}${this.btn('data-close', 'Volver al menú')}</div>`;
+      },
+      body(c) {
+        if (!c.audio) return c.text;
+        return `<button data-play class="btn-3d btn-brand px-4 py-3 rounded-2xl font-extrabold">🔊 Escuchar de nuevo</button><p class="mt-2 opacity-70">Puedes repetir el audio las veces que quieras. La transcripción aparece al comprobar.</p>`;
+      },
+      play() {
+        const c = this.cases()[this.state.i];
+        if (!c.audio || !('speechSynthesis' in window)) { Progress.toast('Tu navegador no puede reproducir audio. Lee la transcripción al comprobar.'); return; }
+        speechSynthesis.cancel();
+        c.audio.forEach(line => {
+          const u = new SpeechSynthesisUtterance(line.replace(/^[AB]: /, ''));
+          u.lang = 'en-US'; u.rate = 0.9; u.pitch = line.startsWith('B:') ? 1.4 : 1;
+          speechSynthesis.speak(u);
+        });
+      },
+      start(i) {
+        Object.assign(this.state, { i, q: 0, ok: 0 });
+        this.question();
+      },
+      question() {
+        const st = this.state, c = this.cases()[st.i], q = c.questions[st.q];
+        const idx = q.options.map((_, k) => k).sort(() => Math.random() - 0.5);
+        Object.assign(st, { opts: idx, picked: null, checked: false });
+        if (c.audio && st.q === 0) setTimeout(() => this.play(), 300);
+        this.overlay().innerHTML = `<div class="max-w-xl mx-auto space-y-3">
+          <p class="font-extrabold">🔎 ${c.title} · Pista ${st.q + 1}/${c.questions.length}</p>
+          <progress class="w-full" max="${c.questions.length}" value="${st.q}"></progress>
+          <div class="p-4 rounded-2xl border border-[var(--border-soft)] text-sm leading-relaxed">${this.body(c)}</div>
+          <p class="text-lg font-extrabold">${q.q}</p>
+          <div id="rd-opts" class="space-y-2">${idx.map((k, n) => `<button data-opt="${n}" class="w-full text-left px-4 py-3 rounded-2xl border-2 border-[var(--border-soft)] font-bold">${q.options[k]}</button>`).join('')}</div>
+          <div id="rd-fb" class="text-sm font-bold"></div>
+          <div id="rd-act">${this.btn('data-check', 'Comprobar', 'opacity-50')}</div></div>`;
+        const o = this.overlay().querySelector('#rd-opts');
+        Sparkle.animate(o, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 250 });
+      },
+      pick(n) {
+        const st = this.state;
+        if (st.checked) return;
+        st.picked = n;
+        AudioFX.playSelect();
+        this.overlay().querySelectorAll('[data-opt]').forEach(b => { b.style.borderColor = +b.dataset.opt === n ? '#A330FF' : ''; b.style.background = +b.dataset.opt === n ? 'rgba(163,48,255,.15)' : ''; });
+        this.overlay().querySelector('[data-check]').classList.remove('opacity-50');
+      },
+      check() {
+        const st = this.state, c = this.cases()[st.i], q = c.questions[st.q];
+        if (st.checked || st.picked === null) return;
+        st.checked = true;
+        AudioFX.playCheck();
+        const ok = st.opts[st.picked] === q.correct;
+        if (ok) st.ok += 1;
+        const cat = State.saveData.categories[`${this.cfg.cat} · ${c.title}`] ||= { answered: 0, correct: 0 };
+        cat.answered += 1; if (ok) cat.correct += 1;
+        Persistence.save(State.saveData);
+        setTimeout(() => (ok ? AudioFX.playCorrect() : AudioFX.playWrong()), 120);
+        Sparkle.flash(ok ? '#58CC02' : '#FF4B4B');
+        this.overlay().querySelectorAll('[data-opt]').forEach(b => {
+          const right = st.opts[+b.dataset.opt] === q.correct;
+          if (right) { b.style.borderColor = '#58CC02'; b.style.background = 'rgba(88,204,2,.2)'; }
+          else if (+b.dataset.opt === st.picked) { b.style.borderColor = '#FF4B4B'; b.style.background = 'rgba(255,75,75,.2)'; }
+        });
+        this.overlay().querySelector('#rd-fb').textContent = (ok ? '✅ Correct! ' : '❌ Not quite. ') + q.why;
+        if (c.audio) this.overlay().querySelector('#rd-fb').innerHTML += `<div class="mt-2 p-3 rounded-xl border border-[var(--border-soft)] font-semibold">📝 ${c.audio.join('<br>')}</div>`;
+        this.overlay().querySelector('#rd-act').innerHTML = this.btn('data-next', st.q + 1 < c.questions.length ? 'Continuar' : 'Ver resultado');
+        Hub.say(ok ? ['Great detective work!', '¡Buen trabajo, detective!'] : ['Read the clue again.', 'Vuelve a leer la pista.'], ok ? '😸' : '😿');
+      },
+      next() {
+        const st = this.state, c = this.cases()[st.i];
+        AudioFX.playContinue();
+        if (++st.q < c.questions.length) return this.question();
+        this.finish();
+      },
+      finish() {
+        const st = this.state, c = this.cases()[st.i], d = this.data(), g = State.saveData;
+        const passed = st.ok >= this.needed(c), first = !d.done[c.id] && passed;
+        let reward = '';
+        if (passed) {
+          const old = Progress.level();
+          d.done[c.id] = { best: Math.max(st.ok, d.done[c.id]?.best || 0) };
+          if (first) {
+            const xp = st.ok * 10, coins = st.ok * 5 + 20;
+            g.totalXP += xp; Hub.addCoins(coins);
+            reward = `<p>Recompensa del primer caso resuelto: +${xp} XP · +${coins} 🪙</p>`;
+          }
+          if (Progress.level() > old) setTimeout(() => AudioFX.playLevelUp(), 500);
+          AudioFX.playVictory(); FX.spawnConfetti(36);
+        } else { AudioFX.playWrong(); }
+        Persistence.save(g);
+        const next = passed && this.cases()[st.i + 1];
+        this.overlay().innerHTML = `<div class="max-w-xl mx-auto space-y-3 text-center"><h2 class="text-2xl font-extrabold">${passed ? '🕵️ Case solved!' : '🔍 Keep investigating'}</h2>
+          <p>${st.ok}/${c.questions.length} pistas correctas${passed ? '' : ` (necesitas ${this.needed(c)})`}</p>${reward}
+          ${passed && next ? `<p>🔓 Chapter ${st.i + 2} desbloqueado: ${next.title}</p>${this.btn(`data-case="${st.i + 1}"`, 'Siguiente capítulo')}` : ''}
+          ${this.btn(`data-case="${st.i}"`, 'Reintentar capítulo')}${this.btn('data-list', 'Todos los capítulos')}</div>`;
+      },
+      onClick(e) {
+        const b = e.target.closest('button'); if (!b) return;
+        const ds = b.dataset;
+        if (ds.case !== undefined) this.start(+ds.case);
+        else if (ds.opt !== undefined) this.pick(+ds.opt);
+        else if ('check' in ds) this.check();
+        else if ('next' in ds) this.next();
+        else if ('list' in ds) this.list();
+        else if ('play' in ds) this.play();
+        else if ('close' in ds) this.close();
+      }
+    };
+
+    const LISTENING_CASES = [{"id": "ls-1", "title": "At the Airport", "audio": ["A: Excuse me, what time does the flight to London leave?", "B: It leaves at half past six, from gate twelve.", "A: Thank you. Is it on time?", "B: I'm afraid it's delayed by forty minutes.", "A: Oh no! Then I'll have a coffee."], "pass": 2, "questions": [{"q": "What time is the flight scheduled to leave?", "options": ["At half past six", "At a quarter past six", "At ten past seven", "At twelve"], "correct": 0, "why": "It leaves at half past six."}, {"q": "Which gate does the flight leave from?", "options": ["Gate twelve", "Gate two", "Gate twenty", "Gate six"], "correct": 0, "why": "The flight leaves from gate twelve."}, {"q": "What will the traveller do now?", "options": ["Have a coffee", "Take another flight", "Go home", "Buy a ticket"], "correct": 0, "why": "The flight is delayed, so the traveller says: \"Then I'll have a coffee.\""}]}, {"id": "ls-2", "title": "Planning the Weekend", "audio": ["A: Are you free on Saturday?", "B: Yes, why?", "A: There's a new science museum. I've already bought two tickets.", "B: Great! What time shall we meet?", "A: At ten o'clock, in front of the station.", "B: Perfect. I'll bring my camera."], "pass": 2, "questions": [{"q": "What is the plan for Saturday?", "options": ["Visit a science museum", "Go to the cinema", "Study for an exam", "Play football"], "correct": 0, "why": "A talks about a new science museum and says the tickets are already bought."}, {"q": "Who has bought the tickets?", "options": ["The first speaker", "The second speaker", "A teacher", "Nobody"], "correct": 0, "why": "A says: \"I've already bought two tickets.\""}, {"q": "Where will they meet?", "options": ["In front of the station", "At the museum", "At school", "At the cinema"], "correct": 0, "why": "They will meet at ten o'clock in front of the station."}]}, {"id": "ls-3", "title": "School Announcement", "audio": ["Good morning, students. This is an important announcement. The English exam, originally planned for Friday, has been moved to Monday because of the school trip. Please remember to bring a blue pen and your student card. Silence is required during the exam. Thank you."], "pass": 2, "questions": [{"q": "When is the English exam now?", "options": ["On Monday", "On Friday", "On Sunday", "On Tuesday"], "correct": 0, "why": "The exam has been moved from Friday to Monday."}, {"q": "Why was the exam moved?", "options": ["Because of the school trip", "Because the teacher is ill", "Because of bad weather", "Because it was too difficult"], "correct": 0, "why": "It was moved because of the school trip."}, {"q": "What must students bring?", "options": ["A blue pen and their student card", "A calculator and a dictionary", "A red pen and a book", "Only a pencil"], "correct": 0, "why": "Students must bring a blue pen and their student card."}]}, {"id": "ls-4", "title": "At the Restaurant", "audio": ["A: Good evening. Are you ready to order?", "B: Yes, I'd like the chicken salad, please.", "A: Anything to drink?", "B: Just water, no ice.", "A: Of course. The salad will be ready in ten minutes."], "pass": 2, "questions": [{"q": "What does the customer order to eat?", "options": ["A chicken salad", "A pizza", "A hamburger", "A soup"], "correct": 0, "why": "The customer says: \"I'd like the chicken salad\"."}, {"q": "What does the customer want to drink?", "options": ["Water without ice", "Juice with ice", "Coffee", "Nothing"], "correct": 0, "why": "The customer asks for water, no ice."}, {"q": "How long will the salad take?", "options": ["Ten minutes", "Two minutes", "Half an hour", "One hour"], "correct": 0, "why": "The salad will be ready in ten minutes."}]}, {"id": "ls-5", "title": "Weather Report", "audio": ["Here is today's weather. In the morning it will be sunny and warm, with temperatures around twenty-two degrees. In the afternoon, clouds will arrive and it will start to rain at about four o'clock. Tonight it will be cold and windy. Don't forget your umbrella if you're going out later."], "pass": 2, "questions": [{"q": "What will the weather be like in the morning?", "options": ["Sunny and warm", "Cold and windy", "Rainy", "Snowy"], "correct": 0, "why": "In the morning it will be sunny and warm."}, {"q": "When will it start to rain?", "options": ["At about four o'clock", "At about nine o'clock", "At midnight", "At noon"], "correct": 0, "why": "It will start to rain at about four o'clock."}, {"q": "What should people not forget?", "options": ["Their umbrella", "Their sunglasses", "Their gloves", "Their bicycle"], "correct": 0, "why": "The report says: don't forget your umbrella."}]}];
+    const Listening = Object.assign(Object.create(Reading), {
+      state: { i: 0, q: 0, ok: 0, picked: null, checked: false, opts: [] },
+      cfg: { key: 'listening', cat: 'Listening', title: '🎧 Listening Mission', intro: 'Escucha el audio, responde las preguntas y desbloquea la siguiente misión.' },
+      cases() { return LISTENING_CASES; }
+    });
+
+    wrap(UI, 'renderFeedback', (ok) => Hub.onAnswer(ok));
+    wrap(AudioFX, 'playLevelUp', () => Hub.levelUp());
+    wrap(UI, 'showView', () => Hub.act('walk'));
+    wrap(Progress, 'render', () => Hub.render());
+    wrap(Game, 'finishRound', () => { const s = State.session; if (s.wrongCount === 0 && s.correctCount >= 10) Hub.perfect(); Persistence.save(State.saveData); });
+    window.addEventListener('DOMContentLoaded', () => Hub.init());
 
     /* =====================================================================
        8. INICIALIZACIÓN DE LA APLICACIÓN
